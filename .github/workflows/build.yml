@@ -1,0 +1,322 @@
+name: 한양장보기 APK 빌드
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: 아이콘 도구 준비
+        run: |
+          sudo apt-get update -y >/dev/null
+          sudo apt-get install -y fonts-noto-cjk python3-pil >/dev/null
+
+      - name: 앱 소스 만들기
+        run: |
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'EOF_HJ'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "HanyangJangbogi"
+          include ':app'
+          EOF_HJ
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'EOF_HJ'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF_HJ
+          mkdir -p "$(dirname 'gradle.properties')"
+          cat > 'gradle.properties' <<'EOF_HJ'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF_HJ
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'EOF_HJ'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.hanyang.jangbogi'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.hanyang.jangbogi'
+                  minSdk 24
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              signingConfigs {
+                  release {
+                      // 사내 배포용 고정 서명키 (업데이트 설치 시 같은 키여야 함)
+                      storeFile file('hanyang.keystore')
+                      storePassword 'hanyang1234'
+                      keyAlias 'hanyang'
+                      keyPassword 'hanyang1234'
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF_HJ
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'EOF_HJ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@style/AppTheme"
+                  android:usesCleartextTraffic="false">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_HJ
+          mkdir -p "$(dirname 'app/src/main/res/values/strings.xml')"
+          cat > 'app/src/main/res/values/strings.xml' <<'EOF_HJ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">한양장보기</string>
+              <!-- 웹앱 주소: 바뀌면 여기만 고치면 됩니다 -->
+              <string name="app_url">https://script.google.com/macros/s/AKfycbyMvNOQ7QxKvMSuyoGp16zTdJxhwKlr1Ts4lv1XW47LNl7jVryOvMdkFdj0Nx4tXFlv2Q/exec</string>
+          </resources>
+          EOF_HJ
+          mkdir -p "$(dirname 'app/src/main/res/values/styles.xml')"
+          cat > 'app/src/main/res/values/styles.xml' <<'EOF_HJ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:statusBarColor">#1E6B4D</item>
+                  <item name="android:navigationBarColor">#F4F3EE</item>
+                  <item name="android:windowBackground">@android:color/white</item>
+              </style>
+          </resources>
+          EOF_HJ
+          mkdir -p "$(dirname 'app/src/main/java/com/hanyang/jangbogi/MainActivity.java')"
+          cat > 'app/src/main/java/com/hanyang/jangbogi/MainActivity.java' <<'EOF_HJ'
+          package com.hanyang.jangbogi;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Bitmap;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.webkit.CookieManager;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+          import android.widget.ProgressBar;
+
+          /** 한양장보기 매입분석 웹앱을 전체 화면으로 띄우는 간단한 앱 (광고 없음) */
+          public class MainActivity extends Activity {
+              private WebView web;
+              private ProgressBar bar;
+              private ValueCallback<Uri[]> fileCallback;
+              private static final int FILE_REQ = 1001;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  FrameLayout root = new FrameLayout(this);
+                  web = new WebView(this);
+                  bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                  bar.setMax(100);
+                  root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8);
+                  root.addView(bar, lp);
+                  setContentView(root);
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setLoadWithOverviewMode(true);
+                  s.setUseWideViewPort(true);
+                  s.setSupportMultipleWindows(false);
+                  s.setJavaScriptCanOpenWindowsAutomatically(true);
+                  s.setMediaPlaybackRequiresUserGesture(true);
+
+                  // 구글 Apps Script 화면은 googleusercontent.com 안쪽 프레임에서 동작 → 제3자 쿠키 허용 필요
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.setAcceptCookie(true);
+                  cm.setAcceptThirdPartyCookies(web, true);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                          Uri u = req.getUrl();
+                          String host = u.getHost() == null ? "" : u.getHost();
+                          // 웹앱 관련 주소는 앱 안에서, 그 외(드라이브·시트 링크 등)는 외부 앱/브라우저로
+                          if (host.endsWith("script.google.com") || host.endsWith("googleusercontent.com")
+                                  || host.endsWith("accounts.google.com") || host.endsWith("is.gd")) {
+                              return false;
+                          }
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                          return true;
+                      }
+
+                      @Override
+                      public void onPageStarted(WebView view, String url, Bitmap favicon) { bar.setVisibility(View.VISIBLE); }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) { bar.setVisibility(View.GONE); }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onProgressChanged(WebView view, int p) {
+                          bar.setProgress(p);
+                          bar.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+                      }
+
+                      // 웹 화면의 파일 선택(사진 첨부 등) 지원
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                          if (fileCallback != null) fileCallback.onReceiveValue(null);
+                          fileCallback = cb;
+                          try {
+                              startActivityForResult(params.createIntent(), FILE_REQ);
+                          } catch (Exception e) {
+                              fileCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+
+                  if (savedInstanceState != null) web.restoreState(savedInstanceState);
+                  else web.loadUrl(getString(R.string.app_url));
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == FILE_REQ && fileCallback != null) {
+                      fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                      fileCallback = null;
+                      return;
+                  }
+                  super.onActivityResult(req, res, data);
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle out) {
+                  super.onSaveInstanceState(out);
+                  web.saveState(out);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack();
+                  else super.onBackPressed();
+              }
+          }
+          EOF_HJ
+          cat > make_icon.py <<'EOF_HJ'
+          from PIL import Image, ImageDraw, ImageFont
+          import os
+          S=1024
+          im=Image.new('RGBA',(S,S),(0,0,0,0)); d=ImageDraw.Draw(im)
+          d.rounded_rectangle([0,0,S-1,S-1],radius=220,fill=(30,107,77,255))
+          x0,y0,x1,y1=250,150,774,820
+          n=8; w=(x1-x0)/n
+          zig=[(x0+i*w, y1 if i%2==0 else y1-40) for i in range(n,-1,-1)]
+          d.polygon([(x0,y0),(x1,y0)]+zig,fill=(255,255,255,255))
+          fp='/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc'
+          f=ImageFont.truetype(fp,150,index=0); f2=ImageFont.truetype(fp,110,index=0)
+          d.text((S/2,300),'한양',font=f,fill=(30,107,77,255),anchor='mm')
+          for i,yy in enumerate([440,520,600]):
+              d.rounded_rectangle([320,yy,700 if i<2 else 560,yy+34],radius=17,fill=(214,226,219,255))
+          d.text((S/2,720),'₩',font=f2,fill=(199,154,30,255),anchor='mm')
+          for k,s in {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}.items():
+              p=f'app/src/main/res/mipmap-{k}'; os.makedirs(p,exist_ok=True)
+              im.resize((s,s),Image.LANCZOS).save(p+'/ic_launcher.png')
+          EOF_HJ
+          python3 make_icon.py
+
+      - name: 서명키 (처음 한 번 만들고 저장소에 보관)
+        run: |
+          if [ ! -f keystore/hanyang.keystore ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/hanyang.keystore -alias hanyang -keyalg RSA -keysize 2048 -validity 10000 -storepass hanyang1234 -keypass hanyang1234 -dname "CN=Hanyang, O=Hanyang Dosirak, C=KR"
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add keystore/hanyang.keystore
+            git commit -m "서명키 저장 [skip ci]"
+            git push
+          fi
+          cp keystore/hanyang.keystore app/hanyang.keystore
+
+      - name: APK 만들기
+        run: gradle assembleRelease --no-daemon
+
+      - name: 파일 이름 정리
+        run: cp app/build/outputs/apk/release/app-release.apk hanyang-jangbogi.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hanyang-jangbogi-apk
+          path: hanyang-jangbogi.apk
+
+      - name: 다운로드 페이지(Release)에 올리기
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 한양장보기 앱 v1.0.${{ github.run_number }}
+          body: 휴대폰에서 아래 hanyang-jangbogi.apk 를 눌러 내려받아 설치하세요.
+          files: hanyang-jangbogi.apk
