@@ -277,7 +277,7 @@ jobs:
           n=8; w=(x1-x0)/n
           zig=[(x0+i*w, y1 if i%2==0 else y1-40) for i in range(n,-1,-1)]
           d.polygon([(x0,y0),(x1,y0)]+zig,fill=(255,255,255,255))
-          fp='/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc'
+          import glob; fp=sorted(glob.glob('/usr/share/fonts/**/NotoSansCJK-*.tt*', recursive=True), key=lambda p: ('Black' not in p, 'Bold' not in p))[0]; print('font', fp)
           f=ImageFont.truetype(fp,150,index=0); f2=ImageFont.truetype(fp,110,index=0)
           d.text((S/2,300),'한양',font=f,fill=(30,107,77,255),anchor='mm')
           for i,yy in enumerate([440,520,600]):
