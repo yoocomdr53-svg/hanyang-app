@@ -309,6 +309,7 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk hanyang-jangbogi.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: hanyang-jangbogi-apk
           path: hanyang-jangbogi.apk
