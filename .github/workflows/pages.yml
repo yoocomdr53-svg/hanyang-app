@@ -1,0 +1,144 @@
+name: 한양장보기 설치 웹페이지
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 아이콘 도구 준비
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk python3-pil
+
+      - name: 웹페이지 만들기
+        run: |
+          mkdir -p site
+          cat > make_icon.py <<'EOF_HJ'
+          from PIL import Image, ImageDraw, ImageFont
+          import glob
+          S=1024
+          def draw(bg_full):
+              im=Image.new('RGBA',(S,S),(30,107,77,255) if bg_full else (0,0,0,0)); d=ImageDraw.Draw(im)
+              if not bg_full: d.rounded_rectangle([0,0,S-1,S-1],radius=220,fill=(30,107,77,255))
+              sc=0.8 if bg_full else 1.0
+              def P(x,y): return (S/2+(x-S/2)*sc, S/2+(y-S/2)*sc)
+              x0,y0,x1,y1=250,150,774,820
+              n=8; w=(x1-x0)/n
+              zig=[P(x0+i*w, y1 if i%2==0 else y1-40) for i in range(n,-1,-1)]
+              d.polygon([P(x0,y0),P(x1,y0)]+zig,fill=(255,255,255,255))
+              fp=sorted(glob.glob('/usr/share/fonts/**/NotoSansCJK-*.tt*', recursive=True), key=lambda p: ('Black' not in p, 'Bold' not in p))[0]
+              f=ImageFont.truetype(fp,int(150*sc),index=0); f2=ImageFont.truetype(fp,int(110*sc),index=0)
+              d.text(P(S/2,300),'한양',font=f,fill=(30,107,77,255),anchor='mm')
+              for i,yy in enumerate([440,520,600]):
+                  a=P(320,yy); b=P(700 if i<2 else 560,yy+34)
+                  d.rounded_rectangle([a[0],a[1],b[0],b[1]],radius=int(17*sc),fill=(214,226,219,255))
+              d.text(P(S/2,720),'₩',font=f2,fill=(199,154,30,255),anchor='mm')
+              return im
+          a=draw(False); m=draw(True)
+          for s in (192,512): a.resize((s,s),Image.LANCZOS).save(f'site/icon-{s}.png')
+          for s in (192,512): m.resize((s,s),Image.LANCZOS).save(f'site/maskable-{s}.png')
+          a.resize((180,180),Image.LANCZOS).save('site/apple-touch-icon.png')
+          a.resize((48,48),Image.LANCZOS).save('site/favicon.png')
+          EOF_HJ
+          python3 make_icon.py
+
+          cat > site/manifest.webmanifest <<'EOF_HJ'
+          {
+            "name": "한양장보기 매입분석",
+            "short_name": "한양장보기",
+            "description": "텔레그램 영수증 자동 인식 · 장보기 매입/마진 분석",
+            "id": "./",
+            "start_url": "./?app=1",
+            "scope": "./",
+            "display": "standalone",
+            "background_color": "#1e6b4d",
+            "theme_color": "#1e6b4d",
+            "lang": "ko",
+            "icons": [
+              {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+              {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+              {"src": "maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+              {"src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+            ]
+          }
+          EOF_HJ
+
+          cat > site/sw.js <<'EOF_HJ'
+          const C='hy-v1';
+          self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./icon-192.png'])));self.skipWaiting();});
+          self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+          self.addEventListener('fetch',e=>{ if(new URL(e.request.url).origin!==location.origin) return;
+            e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true}))); });
+          EOF_HJ
+
+          cat > site/index.html <<'EOF_HJ'
+          <!DOCTYPE html>
+          <html lang="ko"><head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>한양장보기 매입분석</title>
+          <link rel="manifest" href="manifest.webmanifest">
+          <link rel="icon" href="favicon.png">
+          <link rel="apple-touch-icon" href="apple-touch-icon.png">
+          <meta name="theme-color" content="#1e6b4d">
+          <meta name="apple-mobile-web-app-capable" content="yes">
+          <meta name="apple-mobile-web-app-title" content="한양장보기">
+          <style>
+            *{box-sizing:border-box} body{margin:0;font-family:-apple-system,'Noto Sans KR','Malgun Gothic',sans-serif;background:#f3f6f4;color:#1c2b24;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+            .card{background:#fff;max-width:420px;width:100%;border-radius:20px;box-shadow:0 8px 30px rgba(0,0,0,.08);padding:32px 24px;text-align:center}
+            img{width:96px;height:96px;border-radius:22px}
+            h1{font-size:22px;margin:16px 0 6px} p{color:#5b6b63;font-size:15px;line-height:1.6;margin:0 0 20px}
+            .btn{display:block;width:100%;border:0;border-radius:12px;padding:16px;font-size:17px;font-weight:700;cursor:pointer;text-decoration:none;margin-top:10px}
+            .main{background:#1e6b4d;color:#fff} .sub{background:#e4eee9;color:#1e6b4d}
+            .guide{display:none;text-align:left;background:#f6f8f7;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.7;color:#33443c;margin-top:14px}
+            .ok{color:#1e6b4d;font-weight:700}
+          </style>
+          </head><body>
+          <div class="card">
+            <img src="icon-192.png" alt="">
+            <h1>한양장보기 매입분석</h1>
+            <p id="msg">설치하면 바탕화면·홈 화면에 아이콘이 생깁니다.</p>
+            <button id="install" class="btn main">📲 앱 설치하기</button>
+            <a id="open" class="btn sub" href="#">바로 열기</a>
+            <div id="guide" class="guide"></div>
+          </div>
+          <script>
+            var APP='https://script.google.com/macros/s/AKfycbyMvNOQ7QxKvMSuyoGp16zTdJxhwKlr1Ts4lv1XW47LNl7jVryOvMdkFdj0Nx4tXFlv2Q/exec';
+            document.getElementById('open').href=APP;
+            var standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+            if(standalone){ location.replace(APP); }
+            if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+            var deferred=null, btn=document.getElementById('install'), guide=document.getElementById('guide');
+            addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); deferred=e; });
+            addEventListener('appinstalled',function(){ document.getElementById('msg').innerHTML='<span class="ok">✅ 설치 완료! 아이콘으로 실행하세요.</span>'; btn.style.display='none'; });
+            btn.onclick=function(){
+              if(deferred){ deferred.prompt(); deferred.userChoice.then(function(){ deferred=null; }); return; }
+              var ua=navigator.userAgent, h;
+              if(/iPhone|iPad|iPod/.test(ua)) h='<b>아이폰/아이패드</b><br>① 아래쪽 <b>공유 버튼(□↑)</b>을 누릅니다<br>② <b>홈 화면에 추가</b>를 누릅니다';
+              else if(/Android/.test(ua)) h='<b>안드로이드 크롬</b><br>① 오른쪽 위 <b>⋮ 메뉴</b>를 누릅니다<br>② <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누릅니다';
+              else h='<b>PC 크롬/엣지</b><br>① 주소창 오른쪽의 <b>설치 아이콘(⊕ 모니터 모양)</b>을 누릅니다<br>② 또는 <b>⋮ 메뉴 → 전송, 저장, 공유 → 페이지를 앱으로 설치</b>';
+              guide.innerHTML=h; guide.style.display='block';
+            };
+          </script>
+          </body></html>
+          EOF_HJ
+          touch site/.nojekyll
+          ls -la site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
