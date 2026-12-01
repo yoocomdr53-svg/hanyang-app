@@ -67,8 +67,8 @@ jobs:
                   applicationId 'com.hanyang.jangbogi'
                   minSdk 24
                   targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+                  versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
               }
 
               signingConfigs {
@@ -191,6 +191,7 @@ jobs:
                   s.setSupportMultipleWindows(false);
                   s.setJavaScriptCanOpenWindowsAutomatically(true);
                   s.setMediaPlaybackRequiresUserGesture(true);
+                  s.setCacheMode(WebSettings.LOAD_NO_CACHE);  // 항상 최신 화면을 불러옴
 
                   // 구글 Apps Script 화면은 googleusercontent.com 안쪽 프레임에서 동작 → 제3자 쿠키 허용 필요
                   CookieManager cm = CookieManager.getInstance();
@@ -240,8 +241,7 @@ jobs:
                       }
                   });
 
-                  if (savedInstanceState != null) web.restoreState(savedInstanceState);
-                  else web.loadUrl(getString(R.string.app_url));
+                  web.loadUrl(getString(R.string.app_url));  // 앱을 열 때마다 새로 불러와 최신 버전 표시
               }
 
               @Override
@@ -258,6 +258,18 @@ jobs:
               protected void onSaveInstanceState(Bundle out) {
                   super.onSaveInstanceState(out);
                   web.saveState(out);
+              }
+
+              private long pausedAt = 0;
+
+              @Override
+              protected void onPause() { super.onPause(); pausedAt = System.currentTimeMillis(); }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  // 10분 넘게 다른 앱에 있다가 돌아오면 새로 불러와 최신 버전·최신 데이터 표시
+                  if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 10 * 60 * 1000) web.loadUrl(getString(R.string.app_url));
               }
 
               @Override
