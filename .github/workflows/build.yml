@@ -152,7 +152,11 @@ jobs:
           import android.os.Bundle;
           import android.view.View;
           import android.view.ViewGroup;
+          import android.content.Context;
+          import android.print.PrintAttributes;
+          import android.print.PrintManager;
           import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
@@ -241,6 +245,12 @@ jobs:
                       }
                   });
 
+                  // 웹 화면의 [인쇄·PDF] 버튼 → 휴대폰 인쇄 화면(프린터 선택·PDF 저장)
+                  web.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void print() { runOnUiThread(() -> doPrint()); }
+                  }, "HanyangApp");
+
                   web.loadUrl(getString(R.string.app_url));  // 앱을 열 때마다 새로 불러와 최신 버전 표시
               }
 
@@ -258,6 +268,12 @@ jobs:
               protected void onSaveInstanceState(Bundle out) {
                   super.onSaveInstanceState(out);
                   web.saveState(out);
+              }
+
+              private void doPrint() {
+                  PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                  String name = "한양장보기_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm").format(new java.util.Date());
+                  pm.print(name, web.createPrintDocumentAdapter(name), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
               }
 
               private long pausedAt = 0;
