@@ -109,6 +109,7 @@ jobs:
             <img src="icon-192.png" alt="">
             <h1>한양장보기 매입분석</h1>
             <p id="msg">설치하면 바탕화면·홈 화면에 아이콘이 생깁니다.</p>
+            <a id="apk" class="btn main" href="https://github.com/yoocomdr53-svg/hanyang-app/releases/latest/download/hanyang-jangbogi.apk" style="display:none">📲 안드로이드 앱 받기 (APK)</a>
             <button id="install" class="btn main">📲 앱 설치하기</button>
             <a id="open" class="btn sub" href="#">바로 열기</a>
             <div id="guide" class="guide"></div>
@@ -117,7 +118,10 @@ jobs:
             var APP='https://script.google.com/macros/s/AKfycbyMvNOQ7QxKvMSuyoGp16zTdJxhwKlr1Ts4lv1XW47LNl7jVryOvMdkFdj0Nx4tXFlv2Q/exec';
             document.getElementById('open').href=APP;
             var standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-            if(standalone){ location.replace(APP); }
+            var UA=navigator.userAgent, isAndroid=/Android/i.test(UA), isIOS=/iPhone|iPad|iPod/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1);
+            // 아이콘으로 실행했거나 PC 브라우저면 바로 웹앱으로 (설치 화면은 ?install 붙이면 보임)
+            if(standalone || (!isAndroid && !isIOS && !/install/.test(location.search))){ location.replace(APP); }
+            if(isAndroid){ document.getElementById('apk').style.display='block'; document.getElementById('install').className='btn sub'; document.getElementById('install').textContent='홈 화면에 바로가기 추가'; document.getElementById('msg').textContent='앱(APK)을 받아 설치하면 홈 화면에 아이콘이 생깁니다.'; }
             if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
             var deferred=null, btn=document.getElementById('install'), guide=document.getElementById('guide');
             addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); deferred=e; });
