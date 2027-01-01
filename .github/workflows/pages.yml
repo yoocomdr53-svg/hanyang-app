@@ -127,7 +127,9 @@ jobs:
             }
             if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
             var c=get();
-            if(valid(c)) show(c); else start(2);   // 저장해 둔 화면이 있으면 바로 열고, 새 버전은 앱이 스스로 확인해 바꿈
+            // 이 페이지를 다 읽은 뒤에 화면을 바꿔야 함. 읽는 도중에는 document.open()이 무시되어 로딩 화면과 앱 화면이 섞임
+            var ready=function(f){ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(f,0); }); else f(); };
+            ready(function(){ if(valid(c)) show(c); else start(2); });   // 저장해 둔 화면이 있으면 바로 열고, 새 버전은 앱이 스스로 확인해 바꿈
           })();
           </script>
           </body></html>
