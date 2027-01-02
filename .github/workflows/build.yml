@@ -407,31 +407,78 @@ jobs:
           name: hanyang-jangbogi-apk
           path: hanyang-jangbogi.apk
 
+      - name: 시험용 촬영 화면 APK
+        run: |
+          cp hanyang-jangbogi.apk real.apk
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/t.html <<'EOH'
+          <meta name=viewport content="width=device-width"><body style="margin:0;font:28px sans-serif">
+          <div id=a onclick="c.click()" style="height:40vh;background:#bfb">TAPCAM</div><div id=b onclick="d.click()" style="height:20vh;background:#bbf">TAPALB</div><div id=o>NONE</div>
+          <input id=c type=file accept="image/*" capture=environment hidden><input id=d type=file accept="image/*" multiple hidden>
+          <script>c.onchange=()=>{const f=c.files[0],i=new Image();i.onload=()=>{o.textContent='GOT '+c.files.length+' '+f.type+' '+f.size+' '+i.naturalWidth+'x'+i.naturalHeight};i.onerror=()=>o.textContent='BADIMG';i.src=URL.createObjectURL(f)}</script>
+          EOH
+          sed -i 's#<string name="app_url">.*</string>#<string name="app_url">file:///android_asset/t.html</string>#' app/src/main/res/values/strings.xml
+          gradle assembleRelease --no-daemon -q
+          cp app/build/outputs/apk/release/app-release.apk cam.apk
       - name: 에뮬레이터 준비
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          cat > tap.py <<'EOS'
+          import subprocess,re,sys,time
+          pat=sys.argv[1]
+          for k in range(6):
+              subprocess.run('adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml u.xml >/dev/null',shell=True)
+              x=open('u.xml').read()
+              print('TEXTS',re.findall(r'(?:text|content-desc)="([^"]+)"',x)[:14])
+              for n in re.findall(r'<node [^>]+>',x):
+                  if re.search(pat,n):
+                      b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]+)"',n).group(1)))); subprocess.run(['adb','shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2)]); print('TAPPED',pat,b); sys.exit()
+              time.sleep(3)
+          print('NOTFOUND',pat)
+          EOS
           cat > emu.sh <<'EOS'
-          set -x
-          adb install -r hanyang-jangbogi.apk
+          adb install -r real.apk
           adb shell am start -W -n com.hanyang.jangbogi/.MainActivity
-          sleep 40
+          sleep 45
           adb exec-out screencap -p > s1.png
-          adb shell uiautomator dump /sdcard/u.xml; adb pull /sdcard/u.xml u.xml
-          adb shell dumpsys activity activities | grep -i resumed | head -3 > r.txt
-          adb logcat -d | grep -iE 'FATAL|AndroidRuntime|jangbogi|chromium' | tail -60 > log.txt
+          adb install -r cam.apk
+          adb logcat -c
+          adb shell am start -W -n com.hanyang.jangbogi/.MainActivity
+          sleep 12
+          python3 tap.py TAPCAM; sleep 10
+          adb shell dumpsys activity activities | grep -i topresumed
+          adb exec-out screencap -p > s2.png
+          python3 tap.py '(?i)next|got it|while using|allow|shutter'; sleep 5
+          python3 tap.py '(?i)next|got it|while using|allow|shutter'; sleep 6
+          adb shell input keyevent 27; sleep 6
+          adb exec-out screencap -p > s3.png
+          python3 tap.py '(?i)done_button|"Done"|confirm|"OK"'; sleep 6
+          python3 tap.py 'GOT |NONE|BADIMG'
+          adb exec-out screencap -p > s4.png
+          python3 tap.py TAPALB; sleep 6
+          adb shell dumpsys activity activities | grep -i topresumed
+          adb logcat -d | grep -A12 'FATAL EXCEPTION' | head -40
+          true
           EOS
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
           script: bash emu.sh
-      - name: 결과
+      - name: 결과 그림 저장
         if: always()
         run: |
-          cat r.txt log.txt || true
-          python3 -c "import re;print('TEXT',re.findall(r'text=\"([^\"]+)\"',open('u.xml').read()))" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: shots, path: "*.png" }
+          python3 -c "
+          from PIL import Image,glob
+          " 2>/dev/null || true
+          python3 - <<'EOP'
+          from PIL import Image; import glob
+          for f in glob.glob('s?.png'):
+              try: i=Image.open(f).convert('RGB'); i.thumbnail((500,1100)); i.save(f.replace('png','jpg'),quality=80)
+              except Exception as e: print(f,e)
+          EOP
+          git config user.name t; git config user.email t@users.noreply.github.com
+          git checkout -q --orphan shots; git rm -rqf --cached . ; git add -f s?.jpg; git commit -qm "shots [skip ci]"; git push -qf origin shots
