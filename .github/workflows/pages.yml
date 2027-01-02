@@ -75,11 +75,11 @@ jobs:
           EOF_HJ
 
           cat > site/sw.js <<'EOF_HJ'
-          const C='hy-v1';
+          const C='hy-v2';
           self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./icon-192.png'])));self.skipWaiting();});
           self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
           self.addEventListener('fetch',e=>{ if(new URL(e.request.url).origin!==location.origin) return;
-            e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true}))); });
+            e.respondWith((e.request.mode==='navigate'?fetch(e.request.url,{cache:'no-store'}):fetch(e.request)).catch(()=>caches.match(e.request,{ignoreSearch:true}))); });
           EOF_HJ
 
           cat > site/index.html <<'EOF_HJ'
@@ -129,7 +129,15 @@ jobs:
             var c=get();
             // 이 페이지를 다 읽은 뒤에 화면을 바꿔야 함. 읽는 도중에는 document.open()이 무시되어 로딩 화면과 앱 화면이 섞임
             var ready=function(f){ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(f,0); }); else f(); };
-            ready(function(){ if(valid(c)) show(c); else start(2); });   // 저장해 둔 화면이 있으면 바로 열고, 새 버전은 앱이 스스로 확인해 바꿈
+            // 예전에 저장된 화면(테두리 카메라)은 한 번 지움
+            try{ if(localStorage.getItem('hy_shell')!=='2'){ localStorage.removeItem(KEY); localStorage.setItem('hy_shell','2'); c=null; } }catch(e){}
+            // 항상 최신 화면을 먼저 받아 옴. 5초 안에 못 받으면(인터넷이 느리거나 끊김) 저장해 둔 화면으로 열기
+            ready(function(){
+              if(!valid(c)){ start(2); return; }
+              var done=false, once=function(h){ if(done) return; done=true; show(h); };
+              setTimeout(function(){ once(c); },5000);
+              load().then(once,function(){ once(c); });
+            });
           })();
           </script>
           </body></html>
